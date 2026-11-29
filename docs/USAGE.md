@@ -14,7 +14,8 @@ matches. It never presses keys, clicks, or reads the game's memory. It only look
 
 ## Install
 
-1. Put `AltGuard.exe` in its own folder, for example `C:\Tools\AltGuard\`.
+1. Download `dist/AltGuard.exe` from the repository: open the file on GitHub and use the download button.
+   Put it in its own folder, for example `C:\Tools\AltGuard\`.
 2. Run it. It creates `altguard.json` (your settings and calibration) and `altguard.log` in that folder.
 3. Keep that folder when you update. Replace only `AltGuard.exe`.
 

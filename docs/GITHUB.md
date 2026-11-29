@@ -7,11 +7,24 @@ Use this guide to publish the source code and the built exe.
 | Pushed | Not pushed (see `.gitignore`) |
 | --- | --- |
 | `src/`, `tests/`, `docs/`, `AltGuard.sln`, `README.md`, `PLAN.md`, `.gitignore` | `bin/`, `obj/`, `publish/`, `publish-sc/` (build output) |
+| `dist/AltGuard.exe` (ready-to-run build, about 400 KB) | |
 | | `altguard.json` (your calibration, presets and window position) |
 | | `altguard.log*`, `debug/` (logs and click recordings) |
 | | `shots/` (about 80 MB of full-screen game screenshots) |
 
-The exe is not committed. Attach it to a GitHub **Release** instead, as described below.
+The ready-to-run exe is committed as `dist/AltGuard.exe`, so it can be downloaded straight from the repository page.
+It needs the .NET 8 Desktop Runtime. When you change the code, refresh it before you commit:
+
+```powershell
+dotnet publish src/AltGuard -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+```
+
+```powershell
+Copy-Item publish\AltGuard.exe dist\AltGuard.exe
+```
+
+Don't commit the self-contained build (about 70 MB), because Git repositories handle large binaries badly.
+Attach it to a GitHub **Release** instead, as described below.
 
 ## One-time setup
 
