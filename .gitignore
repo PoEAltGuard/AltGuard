@@ -1,0 +1,18 @@
+# Build output
+bin/
+obj/
+publish/
+publish-sc/
+*.user
+.vs/
+.vscode/
+TestResults/
+
+# Personal data written next to the exe (calibration, presets, logs, click recordings)
+altguard.json
+altguard.json.*
+altguard.log*
+debug/
+
+# Full-screen game screenshots used during development (large)
+shots/
