@@ -43,9 +43,10 @@ You only need to do this again if your resolution changes or the stash moves. Al
 | **WAIT** (amber) | Waiting for the new roll | blocked |
 | **MATCH** (gold, with bar) | Hit! A sound plays | blocked for about 1.2 s, then they pass |
 | **PAUSED** (no badge) | The stash window is closed | pass, except right on the item for ~0.1 s |
-| **IDLE** (grey) | You are not hovering the item | blocked; hover the item to resume |
+| **IDLE** (grey) | You are not hovering the item | blocked near the item; hover it to resume |
 | **BLOCKED** (red) | Nothing changed after a click, or the capture stalled | blocked; press **F7** or right-click the item |
 
+   Only clicks on or near the item are ever blocked. Clicks anywhere else (menus, other items, the world) always pass.
 4. After a MATCH, clicks pass again so you can move on. Once the item no longer matches, for example
    after you change the search or swap the item, AltGuard re-arms by itself.
 5. Press **F6** again to disarm.
@@ -99,4 +100,4 @@ search box cuts them off.
 - **IDLE all the time while hovering:** the stash probably moved or the resolution changed. Run setup again (F8).
 - **BLOCKED after rolls that clearly changed:** use **Advanced calibration → Record next 5 clicks** and send the `debug` folder.
 - **The badge covers something:** change **Overlay position** on the Settings tab, or hide it with F9.
-- **Nothing happens when I click:** check that the badge isn't BLOCKED or IDLE. Press F6 to disarm and click normally.
+- **Nothing happens when I click near the item:** check that the badge isn't BLOCKED or IDLE. Press F6 to disarm and click normally.

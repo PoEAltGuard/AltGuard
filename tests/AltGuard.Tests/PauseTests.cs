@@ -335,10 +335,11 @@ public class PausedClickPolicyTests
     }
 
     [Fact]
-    public void Zone_IsSlotInflatedByTwiceTheLargerSide()
+    public void Zone_IsSlotInflatedByHalfTheSmallerSide()
     {
         var z = PausedClickPolicy.ZoneFor(new RectI(1000, 500, 40, 60))!.Value;
-        Assert.Equal(new RectI(880, 380, 280, 300), z);
+        Assert.Equal(new RectI(980, 480, 80, 100), z);
+        Assert.Equal(new RectI(-8, -8, 26, 26), PausedClickPolicy.ZoneFor(new RectI(0, 0, 10, 10))!.Value); // at least 8 px
         Assert.Null(PausedClickPolicy.ZoneFor(null));
     }
 
@@ -348,10 +349,10 @@ public class PausedClickPolicyTests
         var p = Policy();
         p.OnMove(100, 100, 1000);
         Assert.True(p.ShouldPass(100, 100, 1010, double.NegativeInfinity, 100));
-        Assert.False(p.InZone(919, 500));
-        Assert.True(p.InZone(920, 500));
-        Assert.True(p.InZone(1119, 619));
-        Assert.False(p.InZone(1120, 500));
+        Assert.False(p.InZone(979, 500));
+        Assert.True(p.InZone(980, 500));
+        Assert.True(p.InZone(1059, 559));
+        Assert.False(p.InZone(1060, 500));
     }
 
     [Fact]

@@ -144,6 +144,13 @@ internal sealed unsafe class MouseHook
                 _lastDownSwallowed = false;
                 return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
             }
+            // A click away from the item cannot touch it: it passes in every armed state without changing the gate
+            // (menus, trade, other stash items, the world). Unknown slot = everything counts as near the item.
+            if (!_paused.InZone(info->pt.X, info->pt.Y))
+            {
+                _lastDownSwallowed = false;
+                return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+            }
             if (_gate.State == GateState.Paused)
             {
                 // Window closed: clicks away from the item pass, clicks near it pass only after a frame confirmed the slot

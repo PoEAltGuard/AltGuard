@@ -4,8 +4,8 @@ namespace AltGuard.Core.Gate;
 
 /// <summary>
 /// Decides which left clicks pass while the gate is Paused (the stash / inventory window is closed). Clicks away from the item
-/// pass. Clicks near the item (the "danger zone": the slot inflated by twice its larger side on every side, so multi-cell items
-/// whose highlight reaches beyond the selected slot are covered) pass only when a frame captured AFTER the cursor last moved
+/// pass. Clicks near the item (the "danger zone": the slot, which already spans the whole hovered item, inflated by half its
+/// smaller side, at least 8 px, on every side) pass only when a frame captured AFTER the cursor last moved
 /// there plus the hover settle time still read the slot as Unknown with the anchor absent: the game needs a few frames to draw
 /// the hover highlight, so an earlier frame proves nothing. Hook-thread use only, except <see cref="SetSlot"/> (any thread).
 /// The move and click paths allocate nothing.
@@ -23,7 +23,7 @@ public sealed class PausedClickPolicy
     public static RectI? ZoneFor(RectI? slot)
     {
         if (slot is not { IsValid: true } s) return null;
-        int m = 2 * Math.Max(s.W, s.H);
+        int m = Math.Max(8, Math.Min(s.W, s.H) / 2);
         return new RectI(s.X - m, s.Y - m, s.W + 2 * m, s.H + 2 * m);
     }
 
