@@ -15,7 +15,7 @@ src/AltGuard.Core/        net8.0 class library, NO WinForms/Win32. Pure + testab
   Imaging/PixelBuffer.cs        sealed class: int Width, Height; byte[] Bgra (len W*H*4, stride W*4); Clone(); CopyFrom(PixelBuffer).
   Imaging/SlotClassifier.cs     enum SlotClass { Unknown, Dim, Lit }; readonly record struct SlotReading(SlotClass Class, double Confidence, double DistLit, double DistDim);
   Imaging/ChangeDetector.cs
-  Gate/GateState.cs             enum GateState { Disarmed, Arming, Open, ClickPending, Waiting, Settling, Locked, Fault }; enum FaultReason { None, Timeout, Unreadable, StaleCapture }
+  Gate/GateState.cs             enum GateState { Disarmed, Arming, Open, ClickPending, Waiting, Settling, Locked, Released, Fault, Paused }; enum FaultReason { None, Timeout, Unreadable, StaleCapture }
   Gate/GateOptions.cs
   Gate/FrameObservation.cs      readonly record struct FrameObservation(double TimeMs, SlotClass Slot, double Confidence, bool TooltipChanged, double ChangeScore)
   Gate/ClickGate.cs
@@ -80,6 +80,9 @@ Rules:
 - **Fault**: same as Settling logic but with **no timeout**, plus: if no update has been seen for the pending click, a LIT frame starts a LIT run (marks updateSeen, viaFlash) and `TooltipChanged` marks updateSeen (tooltip path). Open only when DIM ConfirmFrames AND (no pending click OR updateSeen with the settle rule). LIT for MatchHoldMs → Locked. If a pending click never gets confirmed, stay in Fault until user Unlock (→ Arming). (Fault with no pending click — e.g. Unknown while Open — recovers on ConfirmFrames DIM.)
 - **Locked**: ignore frames; only Unlock/Disarm leave it.
 - Every transition raises `Transitioned` (on engine thread only, never from TryPassClick — the hook-side Open→Waiting is reported by the engine when it sees a new ClickSequence: raise Transitioned(ClickTimeMs, Open, Waiting, "click passed")).
+
+### Window anchor and Paused (added later)
+`CalibrationProfile.AnchorRect` + `AnchorSample` (min/max envelope, same format as the slot samples). `AnchorMatcher` classifies a captured anchor as Present (>= 90 % of pixels in the envelope widened by `EnvelopeMargin`), Absent (<= 50 %) or Ambiguous (in between, treated like Present). The engine captures the anchor only when the previous slot reading was Unknown or the gate is Paused and puts it in `FrameObservation.Anchor` (plus `SlotCaptureStartMs`). `Paused` is entered from Arming/Open/Fault/Locked/Released after `PauseDelayMs` of slot Unknown + anchor Absent (never from ClickPending/Waiting/Settling) and left to Arming on any readable slot or `ConfirmFrames` frames of anchor Present/Ambiguous. `PausedClickPolicy` (Core) holds the hook's pure pass/swallow rule: outside the danger zone pass, inside only when `PausedConfirmSlotCaptureMs >= lastMoveInZone + PauseHoverSettleMs`.
 
 ### FlashMeasurer
 Collects FlashEnded durations while active. `Start()`, `Stop()`, `Add(double)`, `IReadOnlyList<double> Samples`, `double? SuggestedHoldMs(double pollIntervalMs)` = round up to 10 ms of `max + max(50, 0.25·max) + 2·pollInterval`; null if no samples. While measuring, engine uses effective MatchHoldMs = max(configured, min(1000, TimeoutMs − 100)) so a long flash can't be mistaken for a match/open (safer); README explains.

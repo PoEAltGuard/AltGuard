@@ -4,7 +4,7 @@ namespace AltGuard.Core.Config;
 
 public static class ConfigStore
 {
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
     public const double OldDefaultChangeThresholdPercent = 2.0;
     public const double NewDefaultChangeThresholdPercent = 0.05;
     public const double OldDefaultTooltipSettleMs = 250;
@@ -66,6 +66,7 @@ public static class ConfigStore
         }
         // v3 -> v4: rerolls that keep the same mods change only a few digits (0.2-1 % of the band), so the 2 % trigger missed them.
         if (cfg.Version < 4 && s.ChangeThresholdPercent == OldDefaultChangeThresholdPercent) s.ChangeThresholdPercent = NewDefaultChangeThresholdPercent;
+        // v4 -> v5: optional per-profile window anchor and the auto-pause settings. Missing fields load as "no anchor" and the defaults, so nothing to convert.
         cfg.Version = CurrentVersion;
         return true;
     }

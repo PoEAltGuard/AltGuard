@@ -16,6 +16,12 @@ public sealed class GateOptions
     /// <summary>Largest delay seen between the first tooltip change and the first LIT frame of a match (ms, 0 = none yet).</summary>
     public double ObservedHighlightLagMs { get; set; }
     public double StaleFrameMs { get; set; } = 250;
+    /// <summary>The gate may pause when the window anchor disappears (set by the engine: setting on and an anchor configured).</summary>
+    public bool PauseEnabled { get; set; }
+    /// <summary>How long the slot must read Unknown with the anchor absent before the gate pauses (ms).</summary>
+    public double PauseDelayMs { get; set; } = 500;
+    /// <summary>While paused: how long the cursor must have rested near the item before a click there may pass (ms).</summary>
+    public double PauseHoverSettleMs { get; set; } = 100;
 
     /// <summary>max(TooltipSettleMs, ObservedHighlightLagMs + margin): minimum time from the first tooltip change to reopening.</summary>
     public double EffectiveSettleMs
@@ -35,5 +41,7 @@ public sealed class GateOptions
         if (!(ObservedHighlightLagMs >= 0)) ObservedHighlightLagMs = 0;
         if (!(MatchLockMs >= 0)) MatchLockMs = 0;
         if (StaleFrameMs < 10) StaleFrameMs = 10;
+        if (!(PauseDelayMs >= 0)) PauseDelayMs = 0;
+        if (!(PauseHoverSettleMs >= 0)) PauseHoverSettleMs = 0;
     }
 }

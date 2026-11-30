@@ -32,6 +32,10 @@ public sealed class Settings
     public double PollIntervalMs { get; set; } = 5;
     [Category("Timing"), Description("If the newest capture is older than this, clicks are swallowed (ms).")]
     public double StaleFrameMs { get; set; } = 250;
+    [Category("Timing"), Description("While the window anchor is missing and the slot reads Unknown for this long, AltGuard pauses (ms).")]
+    public double PauseDelayMs { get; set; } = 500;
+    [Category("Timing"), Description("While paused, a click near the item is held until the cursor has rested there this long and the slot still reads Unknown (ms). The game needs a few frames to draw the hover highlight.")]
+    public double PauseHoverSettleMs { get; set; } = 100;
 
     [Category("Detection"), Description("Max mean RGB difference to a sample for the slot to be classified (0-255).")]
     public double SlotTolerance { get; set; } = 30;
@@ -59,6 +63,8 @@ public sealed class Settings
     public UnlockMouseButton UnlockMouseButton { get; set; } = UnlockMouseButton.Right;
     [Category("Behavior"), Description("Only guard while Path of Exile is the active (foreground) window. Detected from the window class/title only; the game process is never opened.")]
     public bool GuardOnlyWhenGameActive { get; set; } = true;
+    [Category("Behavior"), Description("Pause the guard (clicks pass away from the item) while the stash or inventory window is closed, and resume when it opens again. Needs a window anchor (Calibration tab). Without an anchor nothing changes.")]
+    public bool PauseWhenWindowClosed { get; set; } = true;
     [Category("Behavior"), Description("Show the small always-on-top status overlay.")]
     public bool ShowOverlay { get; set; } = true;
     [Category("Behavior"), Description("Where the overlay badge sits relative to the slot. It never covers the slot or the tooltip band; if the chosen spot does not fit it tries the others."),

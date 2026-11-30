@@ -69,6 +69,10 @@ public sealed class CalibrationProfile
     public RectI? TooltipRect { get; set; }
     public SampleData? LitSample { get; set; }
     public SampleData? DimSample { get; set; }
+    /// <summary>Optional window anchor: a small screen rectangle over a fixed part of the stash / inventory window frame (screen pixels).</summary>
+    public RectI? AnchorRect { get; set; }
+    /// <summary>Envelope (mean/min/max, same format as the slot samples) of the anchor rectangle recorded while the window was open.</summary>
+    public SampleData? AnchorSample { get; set; }
     /// <summary>Largest delay seen between the first tooltip change and the first LIT frame of a match (ms). Learned, never lowered automatically.</summary>
     public double ObservedHighlightLagMs { get; set; }
     /// <summary>Virtual-screen width in pixels when the profile was set up (0 = not recorded).</summary>
@@ -91,6 +95,19 @@ public sealed class CalibrationProfile
     /// <summary>True when a slot region and both samples are present.</summary>
     public bool IsCalibrated() => SlotRect is { IsValid: true } && LitSample != null && DimSample != null;
 
+    /// <summary>True when an anchor rectangle and a matching envelope sample are present.</summary>
+    public bool HasAnchor() => BuildAnchorMatcher(0) != null;
+
+    /// <summary>Builds the anchor matcher, or null when there is no anchor, the envelope is missing or its size differs from the rectangle.</summary>
+    public AnchorMatcher? BuildAnchorMatcher(double margin)
+    {
+        if (AnchorRect is not { IsValid: true } r || AnchorSample == null) return null;
+        var min = AnchorSample.ToMinBuffer();
+        var max = AnchorSample.ToMaxBuffer();
+        if (min == null || max == null || min.Width != r.W || min.Height != r.H || max.Width != r.W || max.Height != r.H) return null;
+        return new AnchorMatcher(min, max, margin);
+    }
+
     public CalibrationProfile Clone() => new()
     {
         Name = Name,
@@ -98,6 +115,8 @@ public sealed class CalibrationProfile
         TooltipRect = TooltipRect,
         LitSample = LitSample?.Clone(),
         DimSample = DimSample?.Clone(),
+        AnchorRect = AnchorRect,
+        AnchorSample = AnchorSample?.Clone(),
         ObservedHighlightLagMs = ObservedHighlightLagMs,
         ScreenWidth = ScreenWidth,
         ScreenHeight = ScreenHeight,

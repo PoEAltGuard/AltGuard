@@ -26,6 +26,10 @@ internal sealed class GuardEngine : IDisposable
     private readonly RegionCapturer _slotCap = new();
     private readonly RegionCapturer _tipCap = new();
     private readonly RegionCapturer _unionCap = new();
+    private readonly RegionCapturer _anchorCap = new();
+    private AnchorMatcher? _anchorMatcher;
+    private bool _prevSlotUnknown = true;
+    private long _lastPausedPassed;
     private PixelBuffer? _slotBuf, _tipBuf;
     private double _diffRunStartMs = double.NaN;
     private int _fpsFrames;
@@ -56,6 +60,11 @@ internal sealed class GuardEngine : IDisposable
     private readonly SampleAccumulator _sampleAcc = new();
     private Action<bool, SampleData?>? _sampleDone;
     private double _sampleEnd;
+    private bool _anchorSampling;
+    private RectI _anchorSampleRect;
+    private double _anchorSampleEnd;
+    private readonly SampleAccumulator _anchorAcc = new();
+    private Action<RectI, SampleData?>? _anchorSampleDone;
 
     // Stability ring (last 3 s of classified frames, no per-frame allocation)
     private const int StabCapacity = 4096;
@@ -125,6 +134,7 @@ internal sealed class GuardEngine : IDisposable
         _slotCap.Dispose();
         _tipCap.Dispose();
         _unionCap.Dispose();
+        _anchorCap.Dispose();
         _recorder.Dispose();
     }
 
@@ -180,8 +190,8 @@ internal sealed class GuardEngine : IDisposable
     public void ApplySettings(Settings s) => Post(() =>
     {
         _settings = s.Clone();
-        ApplyOptions();
         RebuildClassifier();
+        ApplyOptions();
     });
 
     public void RequestSample(bool lit, Action<bool, SampleData?> done) => Post(() =>
@@ -198,9 +208,30 @@ internal sealed class GuardEngine : IDisposable
         _sampleEnd = Clock.NowMs() + Math.Max(100, _settings.SampleDurationMs);
     });
 
+    /// <summary>
+    /// Records the window anchor: captures <paramref name="rect"/> every frame for SampleDurationMs and returns the envelope
+    /// (null when nothing could be captured). The caller stores rect and envelope in the profile. Used while disarmed.
+    /// </summary>
+    public void RequestAnchorSample(RectI rect, Action<RectI, SampleData?> done) => Post(() =>
+    {
+        if (!rect.IsValid)
+        {
+            _ui.Post(_ => done(rect, null), null);
+            return;
+        }
+        _anchorSampling = true;
+        _anchorSampleRect = rect;
+        _anchorAcc.Reset();
+        _anchorSampleDone = done;
+        _anchorSampleEnd = Clock.NowMs() + Math.Max(100, _settings.SampleDurationMs);
+    });
+
     /// <summary>Abandons a running sample without calling its callback.</summary>
     public void CancelSample() => Post(() =>
     {
+        _anchorSampling = false;
+        _anchorSampleDone = null;
+        _anchorAcc.Reset();
         _sampling = false;
         _sampleDone = null;
         _sampleAcc.Reset();
@@ -242,6 +273,9 @@ internal sealed class GuardEngine : IDisposable
             TooltipStableFrames = _settings.TooltipStableFrames,
             ObservedHighlightLagMs = _profile?.ObservedHighlightLagMs ?? 0,
             StaleFrameMs = _settings.StaleFrameMs,
+            PauseEnabled = _settings.PauseWhenWindowClosed && _anchorMatcher != null,
+            PauseDelayMs = _settings.PauseDelayMs,
+            PauseHoverSettleMs = _settings.PauseHoverSettleMs,
         };
         o.Validate();
         if (_measurer.Active)
@@ -259,6 +293,7 @@ internal sealed class GuardEngine : IDisposable
     private void RebuildClassifier()
     {
         _classifier = _profile?.BuildClassifier(_settings);
+        _anchorMatcher = _profile?.BuildAnchorMatcher(_settings.EnvelopeMargin);
         _stabCount = 0;
         _stabHead = -1;
     }
@@ -341,6 +376,7 @@ internal sealed class GuardEngine : IDisposable
         CaptureFrame(prof, out bool slotOk, out bool tipOk, out PixelBuffer? slotBuf, out PixelBuffer? tipBuf);
         _lastCaptureMs = (Stopwatch.GetTimestamp() - c0) * 1000.0 / Stopwatch.Frequency;
         bool hasTip = prof?.TooltipRect is { IsValid: true };
+        double slotCaptureStartMs = slotBuf != null ? t : double.NaN;
 
         if (tipBuf != null)
         {
@@ -376,6 +412,8 @@ internal sealed class GuardEngine : IDisposable
 
         SlotReading reading = new(SlotClass.Unknown, 0, double.NaN, double.NaN);
         if (slotBuf != null && _classifier != null) reading = _classifier.Classify(slotBuf);
+        var anchor = CaptureAnchor(prof);
+        _prevSlotUnknown = reading.Class == SlotClass.Unknown;
         if (_classifier != null) PushStability(t, slotBuf != null ? reading : new SlotReading(SlotClass.Unknown, 0, double.NaN, double.NaN));
 
         double score = 0;
@@ -403,8 +441,9 @@ internal sealed class GuardEngine : IDisposable
         }
 
         HandleSampling(slotBuf, t);
+        HandleAnchorSampling(prof, t);
 
-        var obs = new FrameObservation(t, reading.Class, reading.Confidence, changed, score, tipStable, hasTip, _diffRunStartMs);
+        var obs = new FrameObservation(t, reading.Class, reading.Confidence, changed, score, tipStable, hasTip, _diffRunStartMs, anchor, slotCaptureStartMs);
         _gate.OnFrame(obs);
         _recorder.Record(t, slotBuf, tipBuf, prof?.SlotRect, reading, score, _gate.State);
 
@@ -430,6 +469,12 @@ internal sealed class GuardEngine : IDisposable
             _lastSwallowed = swallowed;
         }
         if (passed != _lastPassed) _lastPassed = passed;
+        long pausedPassed = _gate.PausedPassedClicks;
+        if (pausedPassed != _lastPausedPassed)
+        {
+            _log.Add(t, st.ToString(), "", 0, 0, "passed " + (pausedPassed - _lastPausedPassed) + " click(s) while paused (window closed)");
+            _lastPausedPassed = pausedPassed;
+        }
 
         if (t - _lastPreviewMs >= 33)
         {
@@ -446,6 +491,23 @@ internal sealed class GuardEngine : IDisposable
             _lastCaptureMs, slotOk && (tipOk || prof?.TooltipRect == null), _measurer.Active, _sampling,
             _curSlotPrev, _curTipPrev, _error, ComputeStability(t), _gate.IsIdle);
         Volatile.Write(ref _snapshot, snap);
+    }
+
+    /// <summary>
+    /// Captures the window anchor, but only when the gate could use it: the previous frame's slot reading was Unknown, or the gate
+    /// is Paused (each BitBlt waits for vsync, so no extra capture while the user hovers the item and crafts). Never in Disarmed,
+    /// Waiting, Settling or ClickPending. A failed capture reports NotCaptured, which never pauses.
+    /// </summary>
+    private AnchorState CaptureAnchor(CalibrationProfile? prof)
+    {
+        var m = _anchorMatcher;
+        if (m == null || !_gate.Options.PauseEnabled || prof?.AnchorRect is not { IsValid: true } r) return AnchorState.NotCaptured;
+        var st = _gate.State;
+        bool eligible = st == GateState.Paused
+            || (_prevSlotUnknown && (st == GateState.Arming || st == GateState.Open || st == GateState.Fault || st == GateState.Locked || st == GateState.Released));
+        if (!eligible) return AnchorState.NotCaptured;
+        if (!_anchorCap.Capture(r) || _anchorCap.Buffer is not { } buf) return AnchorState.NotCaptured;
+        return m.Classify(buf);
     }
 
     /// <summary>
@@ -532,6 +594,31 @@ internal sealed class GuardEngine : IDisposable
             if (_stabDist[i] > maxDist) maxDist = _stabDist[i];
         }
         return frames == 0 ? new StabilityStats(0, 0, 0, 0) : new StabilityStats(frames, unknown, minConf, maxDist);
+    }
+
+    private void HandleAnchorSampling(CalibrationProfile? prof, double t)
+    {
+        if (!_anchorSampling) return;
+        var done = _anchorSampleDone;
+        if (done == null) { _anchorSampling = false; return; }
+        var rect = _anchorSampleRect;
+        if (_anchorCap.Capture(rect) && _anchorCap.Buffer is { } buf)
+        {
+            if (_anchorAcc.Count > 0 && (_anchorAcc.Width != buf.Width || _anchorAcc.Height != buf.Height)) _anchorAcc.Reset();
+            _anchorAcc.Add(buf);
+        }
+        if (t < _anchorSampleEnd) return;
+
+        _anchorSampling = false;
+        _anchorSampleDone = null;
+        SampleData? data = null;
+        if (_anchorAcc.Count > 0)
+        {
+            _anchorAcc.Build(out var mean, out var min, out var max);
+            data = SampleData.FromEnvelope(mean, min, max);
+        }
+        _anchorAcc.Reset();
+        _ui.Post(_ => done(rect, data), null);
     }
 
     private void HandleSampling(PixelBuffer? slotBuf, double t)

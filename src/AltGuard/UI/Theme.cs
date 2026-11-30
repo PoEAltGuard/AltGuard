@@ -57,7 +57,7 @@ internal static class Theme
 
     public static Color StateColor(GateState s) => s switch
     {
-        GateState.Disarmed => Muted,
+        GateState.Disarmed or GateState.Paused => Muted,
         GateState.Open => StateOpen,
         GateState.Arming or GateState.Waiting or GateState.Settling or GateState.ClickPending => StateWait,
         GateState.Locked => StateMatch,

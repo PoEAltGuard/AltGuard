@@ -165,10 +165,23 @@ The Settings tab has a quick panel on the left (match pause slider, unlock mouse
 | WAITING / SETTLING | yellow, clicks swallowed |
 | LOCKED - MATCH | orange-red, clicks swallowed for `MatchLockMs` (countdown bar), or until Unlock when it is 0 |
 | MATCH RELEASED | gold, clicks pass; re-arms when the slot reads DIM for `ConfirmFrames` frames |
+| PAUSED - window closed | grey, no overlay badge; clicks away from the item pass (see [Auto-pause](#auto-pause-stash-closed)) |
 | IDLE (arming with an unreadable slot, or an unreadable fault) | grey, clicks swallowed; hover the item with your orb to resume, no timeout and no error |
 | BLOCKED (timeout / stale capture) | red, clicks swallowed until the gate recovers or you Unlock |
 
-The overlay badge looks like a stash cell: near-black panel (#0c0b09), 1 px dark-bronze border (#5c4a2a, gold for MATCH), opacity 0.92, an uppercase serif word ("Fontin SmallCaps" if installed, else "Palatino Linotype", else "Georgia") and a small state diamond. It is as wide as the guarded slot (clamped to 64-140 px) and about 20 px tall at 96 DPI, and with `BelowSlot` it is centred under the slot (in the empty gap below the currency slot). Words: OPEN (green), WAIT (amber: arming, waiting, settling), MATCH (gold with a countdown bar while locked, a calm gold ring after the release), IDLE (muted grey: arming with an unreadable slot, or an unreadable fault) and BLOCKED (red: timeout or stale capture). It is click-through, never takes focus and never overlaps the capture regions.
+The overlay badge looks like a stash cell: near-black panel (#0c0b09), 1 px dark-bronze border (#5c4a2a, gold for MATCH), opacity 0.92, an uppercase serif word ("Fontin SmallCaps" if installed, else "Palatino Linotype", else "Georgia") and a small state diamond. It is as wide as the guarded slot (clamped to 64-140 px) and about 20 px tall at 96 DPI, and with `BelowSlot` it is centred under the slot (in the empty gap below the currency slot). Words: OPEN (green), WAIT (amber: arming, waiting, settling), MATCH (gold with a countdown bar while locked, a calm gold ring after the release), IDLE (muted grey: arming with an unreadable slot, or an unreadable fault) and BLOCKED (red: timeout or stale capture). While PAUSED the badge is hidden (the stash is closed, so it would float over the game world). It is click-through, never takes focus and never overlaps the capture regions.
+
+## Auto-pause (stash closed)
+
+While armed, every left click on the game window is gated, also after you close the stash to trade or walk. Auto-pause fixes that with a **window anchor**: a small box you drag over a part of the stash (or inventory) window frame that never changes, for example its top border. Set it in **Advanced calibration -> Window anchor -> Set window anchor...** (it uses the same countdown and region picker as the slot, then records the box for `SampleDurationMs` as a per-pixel min/max envelope, like the slot samples). **Clear** removes it. The anchor belongs to the calibration profile, like the slot.
+
+Settings: `PauseWhenWindowClosed` (Behavior, default on), `PauseDelayMs` (Timing, default 500) and `PauseHoverSettleMs` (Timing, default 100). With no anchor set, or the setting off, nothing changes.
+
+- **Reading the anchor.** A frame counts as Present when at least 90 % of the anchor pixels are inside the recorded envelope widened by `EnvelopeMargin`, Absent at 50 % or less, and Ambiguous in between. Ambiguous counts as Present: only a clear Absent can pause.
+- **Extra capture only when needed.** The anchor costs one more BitBlt (each one waits for vsync). It is captured only when the previous frame's slot read Unknown, or while paused. While you hover the item and craft, nothing extra is captured, so crafting speed is unchanged.
+- **Entering PAUSED.** From ARMING (including IDLE), OPEN, LOCKED, RELEASED or BLOCKED, when for at least `PauseDelayMs` every frame has the slot Unknown and the anchor Absent. Any other frame restarts the count. WAITING, SETTLING and a click in flight never pause; a fault they cause can pause later. The log says "window closed".
+- **Clicks while PAUSED.** Clicks outside the *danger zone* pass. The zone is the slot rectangle grown by twice its larger side on every side (it covers multi-cell items whose highlight reaches beyond the selected slot). Inside the zone a click passes only if a frame captured after the cursor last moved there plus `PauseHoverSettleMs` still showed the slot Unknown with the anchor Absent. The game needs a few frames to draw the hover highlight, so a click right on the item's spot is held for about 0.1 s after the cursor arrives. If the cursor jumped in without a recorded move, the click time counts as the arrival (the click is held). A held click and its button-up are both swallowed and counted. The hook's mouse-move handling is a rect check and one timestamp write, only while paused. The unlock mouse button is not swallowed while paused, and the Unlock hotkey does nothing.
+- **Leaving PAUSED.** To ARMING (never straight to OPEN, and never as an "unlocked fault"): as soon as any frame reads the slot (not Unknown), or the anchor is Present/Ambiguous for `ConfirmFrames` frames in a row. The normal arming rules then read the slot, so a lit item still locks. Disarm works as in every state.
 
 ## Unlock mouse button, game-active guard and match sound
 
@@ -297,6 +310,7 @@ Everywhere there is a choice between blocking and allowing, AltGuard blocks.
 - The unlock mouse button is swallowed only while MATCH or BLOCKED shows and only over the guarded slot (and its button-up is swallowed too); in every other state it passes untouched. Pressing it never sends anything to the game: it only posts a message to AltGuard's own window.
 - The foreground check uses only the window class, caption and owner process id of the foreground window (never opening any process). Unknown means game active, so it fails closed.
 - IDLE still blocks clicks (only the label differs from a fault).
+- Auto-pause only ever lets clicks through when the slot reads Unknown AND the window anchor is clearly Absent for `PauseDelayMs`; a readable slot, an unclear anchor (Ambiguous) or a failed anchor capture never pauses. Near the item, paused clicks need a confirming frame captured after the cursor rested there (`PauseHoverSettleMs`), and the first readable slot or returning anchor re-arms the guard.
 
 ## The "never sends input" guarantee
 

@@ -1,6 +1,6 @@
 namespace AltGuard.Core.Gate;
 
-public enum GateState { Disarmed, Arming, Open, ClickPending, Waiting, Settling, Locked, Released, Fault }
+public enum GateState { Disarmed, Arming, Open, ClickPending, Waiting, Settling, Locked, Released, Fault, Paused }
 
 public enum FaultReason { None, Timeout, Unreadable, StaleCapture }
 

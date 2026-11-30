@@ -5,7 +5,7 @@ using AltGuard.Native;
 
 namespace AltGuard.UI;
 
-internal enum TrayState { Disarmed, Open, Wait, Match, Blocked, Idle }
+internal enum TrayState { Disarmed, Open, Wait, Match, Blocked, Idle, Paused }
 
 /// <summary>
 /// Notification-area icon: a small diamond coloured by the gate state, a themed context menu and a one-time balloon.
@@ -59,6 +59,7 @@ internal sealed class TrayController : IDisposable
         GateState.Waiting or GateState.ClickPending or GateState.Settling => TrayState.Wait,
         GateState.Locked or GateState.Released => TrayState.Match,
         GateState.Fault when fault == FaultReason.Unreadable => TrayState.Idle,
+        GateState.Paused => TrayState.Paused,
         _ => TrayState.Blocked,
     };
 
@@ -69,6 +70,7 @@ internal sealed class TrayController : IDisposable
         TrayState.Wait => "waiting",
         TrayState.Match => "match",
         TrayState.Blocked => "blocked",
+        TrayState.Paused => "PAUSED - window closed",
         _ => "idle",
     };
 
@@ -126,7 +128,7 @@ internal sealed class TrayController : IDisposable
         float c = size / 2f, r = size / 2f - 1f;
         using var dia = Theme.Diamond(c, c, r);
         Color col = ColorOf(s);
-        if (s == TrayState.Idle)
+        if (s == TrayState.Idle || s == TrayState.Paused)
         {
             using var pen = new Pen(col, Math.Max(2f, size / 8f));
             g.DrawPath(pen, dia);

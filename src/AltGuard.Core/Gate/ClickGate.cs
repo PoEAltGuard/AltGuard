@@ -4,6 +4,7 @@ namespace AltGuard.Core.Gate;
 
 /// <summary>
 /// Decides whether a physical left click may pass. Fail closed: anything ambiguous blocks.
+/// Paused (window closed, set by the anchor logic) is entered and left on the engine thread; the hook decides its own clicks with PausedClickPolicy.
 /// Threading contract: <see cref="TryPassClick"/> and the read-only properties may be called from the
 /// hook thread. Everything else (OnFrame, Arm, Disarm, Unlock, ForceFault, Options setter) must be
 /// called from the single engine thread. State lives in a volatile int. The only hook-side transition is
@@ -37,6 +38,10 @@ public sealed class ClickGate
     private bool _timingPending;
     private bool _unlockedFromFault;
     private volatile int _lastSlot = (int)SlotClass.Dim;
+    private double _pauseRunStartMs = double.NaN;
+    private int _anchorSeenCount;
+    private double _pausedConfirmMs = double.NegativeInfinity;
+    private long _pausedPassed;
 
     public event Action<GateTransition>? Transitioned;
     public event Action<double>? FlashEnded;
@@ -55,6 +60,10 @@ public sealed class ClickGate
     public long PassedClicks => Interlocked.Read(ref _passed);
     public long SwallowedClicks => Interlocked.Read(ref _swallowed);
     public long StaleSwallows => Interlocked.Read(ref _staleSwallows);
+    /// <summary>Left clicks the hook let through while Paused.</summary>
+    public long PausedPassedClicks => Interlocked.Read(ref _pausedPassed);
+    /// <summary>While Paused: slot capture START time (frame clock, ms) of the latest frame that read the slot Unknown with the anchor absent. Negative infinity until such a frame was seen.</summary>
+    public double PausedConfirmSlotCaptureMs => Volatile.Read(ref _pausedConfirmMs);
 
     /// <summary>True while the gate sits in Arming and the last frame read the slot as Unknown (nothing hovered / unreadable): an idle state, clicks stay blocked.</summary>
     public bool IsIdle => State == GateState.Arming && _lastSlot == (int)SlotClass.Unknown;
@@ -78,6 +87,7 @@ public sealed class ClickGate
                 case GateState.Waiting: return "WAITING";
                 case GateState.Settling: return "SETTLING";
                 case GateState.Locked: return "LOCKED - match";
+                case GateState.Paused: return "PAUSED - window closed";
                 case GateState.Released: return "MATCH RELEASED";
                 default:
                     switch (Fault)
@@ -118,10 +128,17 @@ public sealed class ClickGate
         return true;
     }
 
+    /// <summary>Hook thread: counts a left click swallowed by the paused-window rules (no allocation).</summary>
+    public void CountSwallowed() => Interlocked.Increment(ref _swallowed);
+
+    /// <summary>Hook thread: counts a left click let through while Paused.</summary>
+    public void CountPausedPass() => Interlocked.Increment(ref _pausedPassed);
+
     // ---------------------------------------------------------------- engine thread
 
     public void Arm(double nowMs)
     {
+        ResetPauseRun();
         ResetRun();
         _pendingClick = false;
         _seenSeq = ClickSequence;
@@ -133,6 +150,7 @@ public sealed class ClickGate
 
     public void Disarm(double nowMs)
     {
+        ResetPauseRun();
         ResetRun();
         _pendingClick = false;
         _unlockedFromFault = false;
@@ -144,6 +162,7 @@ public sealed class ClickGate
     {
         var s = State;
         if (s != GateState.Locked && s != GateState.Fault) return;
+        ResetPauseRun();
         ResetRun();
         _pendingClick = false;
         _seenSeq = ClickSequence;
@@ -174,6 +193,7 @@ public sealed class ClickGate
     {
         var s = State;
         if (s == GateState.Disarmed || s == GateState.Locked) return;
+        ResetPauseRun();
         ResetRun();
         _pendingClick = true;
         _updateSeen = false;
@@ -186,6 +206,12 @@ public sealed class ClickGate
         Volatile.Write(ref _lastFrameMs, f.TimeMs);
         _lastSlot = (int)f.Slot;
         var s = State;
+        if (s == GateState.Paused)
+        {
+            FramePaused(f);
+            return;
+        }
+        if (s != GateState.Disarmed && TrackPause(f, s)) return;
         switch (s)
         {
             case GateState.Disarmed:
@@ -291,6 +317,85 @@ public sealed class ClickGate
         }
         _enteredMs = t;
         Transitioned?.Invoke(new GateTransition(t, from, GateState.Fault, why));
+    }
+
+    private void ResetPauseRun()
+    {
+        _pauseRunStartMs = double.NaN;
+        _anchorSeenCount = 0;
+    }
+
+    /// <summary>
+    /// Pause detection for the states that may pause (Arming, Open, Fault, Locked, Released; never ClickPending, Waiting or
+    /// Settling). The run counts frames with the slot Unknown AND the anchor clearly Absent; any other frame (slot readable,
+    /// anchor Present, Ambiguous or not captured) restarts it. Returns true when the gate moved to Paused on this frame.
+    /// </summary>
+    private bool TrackPause(in FrameObservation f, GateState s)
+    {
+        if (s != GateState.Arming && s != GateState.Open && s != GateState.Fault && s != GateState.Locked && s != GateState.Released)
+        {
+            ResetPauseRun();
+            return false;
+        }
+        var o = _options;
+        if (!o.PauseEnabled || f.Slot != SlotClass.Unknown || f.Anchor != AnchorState.Absent)
+        {
+            ResetPauseRun();
+            return false;
+        }
+        if (double.IsNaN(_pauseRunStartMs)) _pauseRunStartMs = f.TimeMs;
+        if (f.TimeMs - _pauseRunStartMs < o.PauseDelayMs) return false;
+        // Fresh state for the Paused episode. The confirm time is reset before the state changes so the hook never sees a stale one.
+        Volatile.Write(ref _pausedConfirmMs, double.NegativeInfinity);
+        if (!Move(GateState.Paused, f.TimeMs, "window closed", force: false)) return false; // a click won the race from Open
+        ResetRun();
+        _pendingClick = false;
+        _unlockedFromFault = false;
+        _fault = (int)FaultReason.None;
+        ResetPauseRun();
+        return true;
+    }
+
+    /// <summary>
+    /// Paused: the window is closed. Any readable slot, or the anchor back for ConfirmFrames consecutive frames, re-arms
+    /// (Arming, never Open) so the normal rules read the slot again. A frame with the slot Unknown and the anchor Absent
+    /// publishes its slot capture start time for the hook.
+    /// </summary>
+    private void FramePaused(in FrameObservation f)
+    {
+        if (f.Slot != SlotClass.Unknown)
+        {
+            ResumeFromPause(f.TimeMs, "window reopened: slot readable");
+            return;
+        }
+        if (f.Anchor == AnchorState.Present || f.Anchor == AnchorState.Ambiguous)
+        {
+            // The window may be coming back: clicks near the item are held until it is confirmed closed again.
+            Volatile.Write(ref _pausedConfirmMs, double.NegativeInfinity);
+            _anchorSeenCount++;
+            if (_anchorSeenCount >= _options.ConfirmFrames)
+            {
+                ResumeFromPause(f.TimeMs, "window reopened: anchor back");
+                return;
+            }
+            return;
+        }
+        _anchorSeenCount = 0;
+        if (f.Anchor == AnchorState.Absent && !double.IsNaN(f.SlotCaptureStartMs))
+            Volatile.Write(ref _pausedConfirmMs, f.SlotCaptureStartMs);
+    }
+
+    private void ResumeFromPause(double t, string why)
+    {
+        ResetRun();
+        ResetPauseRun();
+        _pendingClick = false;
+        _seenSeq = ClickSequence;
+        _enteredMs = t;
+        _fault = (int)FaultReason.None;
+        _unlockedFromFault = false;
+        Volatile.Write(ref _pausedConfirmMs, double.NegativeInfinity);
+        Move(GateState.Arming, t, why, force: true);
     }
 
     private void FrameArming(in FrameObservation f)

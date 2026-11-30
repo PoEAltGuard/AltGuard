@@ -66,6 +66,9 @@ internal sealed class MainForm : Form
     private readonly Label _lblRects = new() { AutoSize = true, MaximumSize = new Size(Theme.Px(820), 0) };
     private readonly GoldButton _btnSlotRegion = new() { Text = "Select slot region", AutoSize = true };
     private readonly GoldButton _btnTipRegion = new() { Text = "Select tooltip region", AutoSize = true };
+    private readonly GoldButton _btnAnchorSet = new() { Text = "Set window anchorâ¦", AutoSize = true };
+    private readonly GoldButton _btnAnchorClear = new() { Text = "Clear", AutoSize = true };
+    private readonly Label _lblAnchor = new() { AutoSize = true, Anchor = AnchorStyles.Left, Text = "Window anchor: not set" };
     private readonly GoldButton _btnSampleLit = new() { Text = "Sample LIT", AutoSize = true };
     private readonly GoldButton _btnSampleDim = new() { Text = "Sample DIM", AutoSize = true };
     private readonly GoldButton _chkMeasure = new() { Text = "Measure flash", Toggle = true, AutoSize = true };
@@ -356,6 +359,10 @@ internal sealed class MainForm : Form
             Row(_slotBox, _tipBox),
             _chkShowMask);
 
+        Section("Window anchor",
+            Hint("Drag a box over a part of the stash window frame that never changes, such as its top border. AltGuard pauses when it disappears (stash closed) and resumes when it comes back."),
+            Row(_btnAnchorSet, _btnAnchorClear, _lblAnchor));
+
         Section("Live readout",
             Line(_lblReading), Line(_lblDist), Line(_lblSep), Line(_lblEnv), Line(_lblStab), Line(_lblChange), Line(_lblRects));
 
@@ -379,6 +386,8 @@ internal sealed class MainForm : Form
 
         _btnSlotRegion.Click += async (_, _) => await SelectRegionAsync(true);
         _btnTipRegion.Click += async (_, _) => await SelectRegionAsync(false);
+        _btnAnchorSet.Click += async (_, _) => await SetAnchorAsync();
+        _btnAnchorClear.Click += (_, _) => ClearAnchor();
         _btnSampleLit.Click += async (_, _) => await SampleAsync(true);
         _btnSampleDim.Click += async (_, _) => await SampleAsync(false);
         _chkMeasure.CheckedChanged += (_, _) => ToggleMeasure();
@@ -1284,7 +1293,7 @@ internal sealed class MainForm : Form
     private void SetCalibEnabled(bool enabled)
     {
         _calibBusy = !enabled;
-        _btnSlotRegion.Enabled = _btnTipRegion.Enabled = _btnSampleLit.Enabled = _btnSampleDim.Enabled = enabled;
+        _btnSlotRegion.Enabled = _btnTipRegion.Enabled = _btnSampleLit.Enabled = _btnSampleDim.Enabled = _btnAnchorSet.Enabled = _btnAnchorClear.Enabled = enabled;
     }
 
     private async Task Countdown(Button b)
@@ -1352,6 +1361,114 @@ internal sealed class MainForm : Form
         finally
         {
             SetCalibEnabled(true);
+        }
+    }
+
+    /// <summary>Anchor needs a usable area: at least 4 px per side and 100 px in all, so a frame edge or ornament fits but a dot does not.</summary>
+    private static bool AnchorBigEnough(RectI r) => r.W >= 4 && r.H >= 4 && (long)r.W * r.H >= 100;
+
+    private static bool Overlaps(RectI a, RectI b)
+        => a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H;
+
+    private void UpdateAnchorLabel()
+    {
+        var p = CurrentProfile;
+        string txt = p.HasAnchor() ? "Window anchor: set (" + p.AnchorRect!.Value.W + "x" + p.AnchorRect.Value.H + ")" : "Window anchor: not set";
+        if (_lblAnchor.Text != txt) _lblAnchor.Text = txt;
+    }
+
+    private void ClearAnchor()
+    {
+        if (_calibBusy) return;
+        var p = CurrentProfile;
+        p.AnchorRect = null;
+        p.AnchorSample = null;
+        _engine.SetProfile(p);
+        SaveConfig();
+        UpdateAnchorLabel();
+    }
+
+    /// <summary>
+    /// Pick the anchor rectangle on a frozen screenshot of the open stash window, then record its envelope for SampleDurationMs.
+    /// The window stays minimized while sampling so AltGuard itself is never inside the sampled region.
+    /// </summary>
+    private async Task SetAnchorAsync()
+    {
+        if (_calibBusy) return;
+        SetCalibEnabled(false);
+        bool sampling = false;
+        var prevState = WindowState;
+        try
+        {
+            _engine.Disarm();
+            await Countdown(_btnAnchorSet);
+            WindowState = FormWindowState.Minimized;
+            await Task.Delay(350);
+            Bitmap shot;
+            try { shot = ImageUtil.CaptureVirtualScreen(); }
+            catch (Win32Exception ex)
+            {
+                WindowState = prevState;
+                MessageBox.Show(this, "Screen capture failed: " + ex.Message);
+                return;
+            }
+            RectI rect;
+            using (shot)
+            using (var sel = new RegionSelectForm(shot, SystemInformation.VirtualScreen, "Select window anchor"))
+            {
+                bool ok = sel.ShowDialog() == DialogResult.OK;
+                if (!ok)
+                {
+                    WindowState = prevState == FormWindowState.Minimized ? FormWindowState.Normal : prevState;
+                    Activate();
+                    return;
+                }
+                rect = sel.Result;
+            }
+            var p = CurrentProfile;
+            string problem = "";
+            if (!AnchorBigEnough(rect)) problem = "The box is too small. Drag a larger box over the window frame.";
+            else if (p.SlotRect is { IsValid: true } slot && Overlaps(rect, slot)) problem = "The box overlaps the guarded slot. Pick a part of the window frame away from the item.";
+            if (problem.Length > 0)
+            {
+                WindowState = prevState == FormWindowState.Minimized ? FormWindowState.Normal : prevState;
+                Activate();
+                MessageBox.Show(this, problem);
+                return;
+            }
+            string profName = p.Name;
+            sampling = true;
+            _btnAnchorSet.Text = "Samplingâ¦";
+            _engine.RequestAnchorSample(rect, (r, data) =>
+            {
+                _btnAnchorSet.Text = "Set window anchorâ¦";
+                WindowState = prevState == FormWindowState.Minimized ? FormWindowState.Normal : prevState;
+                Activate();
+                SetCalibEnabled(true);
+                var target = _cfg.Profiles.FirstOrDefault(x => x.Name == profName);
+                if (data == null || target == null)
+                {
+                    MessageBox.Show(this, "Sampling failed: the anchor region could not be captured.");
+                    return;
+                }
+                target.AnchorRect = r;
+                target.AnchorSample = data;
+                ProfileMatcher.Stamp(target, CurrentScreen());
+                if (ReferenceEquals(target, CurrentProfile)) _engine.SetProfile(target);
+                SaveConfig();
+                UpdateAnchorLabel();
+            });
+        }
+        catch (Exception)
+        {
+            sampling = false;
+            _btnAnchorSet.Text = "Set window anchorâ¦";
+            WindowState = prevState == FormWindowState.Minimized ? FormWindowState.Normal : prevState;
+            throw;
+        }
+        finally
+        {
+            if (!sampling) SetCalibEnabled(true);
         }
     }
 
@@ -1553,6 +1670,7 @@ internal sealed class MainForm : Form
             GateState.Settling => "SETTLING",
             GateState.Locked => "LOCKED - MATCH (press " + unlock + ")",
             GateState.Released => "MATCH RELEASED",
+            GateState.Paused => "PAUSED - window closed",
             _ => "UNKNOWN - " + ClickGate.FaultMessage(s.Fault, unlock),
         };
         double lockMs = _engine.Gate.Options.MatchLockMs;
@@ -1577,6 +1695,7 @@ internal sealed class MainForm : Form
                     ? "Item matches - clicks blocked for " + (lockMs / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " s (" + unlock + " releases)."
                     : "Item matches - clicks blocked until you press " + unlock + ".";
                 break;
+            case GateState.Paused: word = "PAUSED"; reason = "Window closed - clicks pass away from the item. Resumes when the window opens again."; break;
             case GateState.Released: word = "MATCH RELEASED"; reason = "Clicks pass. Re-arms when the slot reads non-match (" + arm + " disarms)."; break;
             default:
                 word = s.Fault == FaultReason.Unreadable ? "IDLE" : "BLOCKED";
@@ -1662,6 +1781,7 @@ internal sealed class MainForm : Form
         _slotBox.SetBuffer(slotImg);
         _tipBox.SetBuffer(s.TooltipPreview);
         _lblChange.Text = "Tooltip change score " + s.ChangeScore.ToString("F2", c) + "%   capture " + s.CaptureMs.ToString("F1", c) + " ms";
+        UpdateAnchorLabel();
         _lblRects.Text = "Slot " + (prof.SlotRect is { } a ? a.X + "," + a.Y + " " + a.W + "x" + a.H : "not set")
             + "    Tooltip " + (prof.TooltipRect is { } b ? b.X + "," + b.Y + " " + b.W + "x" + b.H : "not set")
             + "    LIT " + (prof.LitSample != null ? "sampled" : "missing") + "    DIM " + (prof.DimSample != null ? "sampled" : "missing");

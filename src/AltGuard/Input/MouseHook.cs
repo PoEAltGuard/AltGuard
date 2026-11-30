@@ -33,6 +33,9 @@ internal sealed unsafe class MouseHook
 
     private sealed record SlotBounds(int X, int Y, int W, int H);
 
+    // Paused (window closed) click rules; hook-thread state except SetSlot.
+    private readonly PausedClickPolicy _paused = new();
+
     // Hook-thread-only state.
     private bool _lastDownSwallowed;
     private int _pendingUpMsg;   // unlock-button UP message that must still be swallowed (0 = none)
@@ -66,7 +69,10 @@ internal sealed unsafe class MouseHook
 
     /// <summary>The guarded slot in screen pixels (null = unknown; the unlock button then never gets swallowed).</summary>
     public void SetSlot(RectI? slot)
-        => _slot = slot is { IsValid: true } r ? new SlotBounds(r.X, r.Y, r.W, r.H) : null;
+    {
+        _slot = slot is { IsValid: true } r ? new SlotBounds(r.X, r.Y, r.W, r.H) : null;
+        _paused.SetSlot(slot);
+    }
 
     /// <summary>Our own main window; it receives WM_APP_UNLOCK when the unlock button is pressed over the slot.</summary>
     public void SetUnlockTarget(IntPtr hwnd) => _unlockTarget = hwnd;
@@ -110,6 +116,20 @@ internal sealed unsafe class MouseHook
     {
         if (nCode < 0) return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
         int msg = (int)wParam;
+        if (msg == NativeMethods.WM_MOUSEMOVE)
+        {
+            // Cheap path: only while Paused, a rect check and a timestamp. Everything else returns at once.
+            if (_gate.State == GateState.Paused)
+            {
+                var mi = (NativeMethods.MSLLHOOKSTRUCT*)lParam;
+                _paused.OnMove(mi->pt.X, mi->pt.Y, Clock.NowMs());
+            }
+            else
+            {
+                _paused.Reset();
+            }
+            return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+        }
         if (msg == NativeMethods.WM_LBUTTONDOWN)
         {
             var info = (NativeMethods.MSLLHOOKSTRUCT*)lParam;
@@ -124,6 +144,21 @@ internal sealed unsafe class MouseHook
                 _lastDownSwallowed = false;
                 return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
             }
+            if (_gate.State == GateState.Paused)
+            {
+                // Window closed: clicks away from the item pass, clicks near it pass only after a frame confirmed the slot
+                // still reads Unknown once the cursor had rested there. Does not touch the gate state.
+                if (_paused.ShouldPass(info->pt.X, info->pt.Y, now, _gate.PausedConfirmSlotCaptureMs, _gate.Options.PauseHoverSettleMs))
+                {
+                    _lastDownSwallowed = false;
+                    _gate.CountPausedPass();
+                    return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+                }
+                _gate.CountSwallowed();
+                _lastDownSwallowed = true;
+                return (IntPtr)1;
+            }
+            _paused.Reset();
             if (_gate.TryPassClick(now))
             {
                 _lastDownSwallowed = false;

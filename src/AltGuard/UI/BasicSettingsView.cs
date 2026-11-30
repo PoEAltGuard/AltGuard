@@ -31,6 +31,9 @@ internal sealed class BasicSettingsView
     [Category("Behavior"), DisplayName("Overlay position"), Description("Where the status badge sits relative to the slot. It never covers the slot or the tooltip band; if the chosen spot does not fit it tries the other anchors.")]
     public OverlayPosition OverlayPosition { get => _s.OverlayPosition; set => _s.OverlayPosition = value; }
 
+    [Category("Behavior"), DisplayName("Pause when window closed"), Description("Pause the guard (clicks pass away from the item) while the stash or inventory window is closed, and resume when it opens again. Needs a window anchor (Calibration tab).")]
+    public bool PauseWhenWindowClosed { get => _s.PauseWhenWindowClosed; set => _s.PauseWhenWindowClosed = value; }
+
     [Category("Timing"), DisplayName("Match hold time (ms)"), Description("The item must stay highlighted this long to count as a match. Must be longer than the update flash.")]
     public double MatchHoldMs { get => _s.MatchHoldMs; set => _s.MatchHoldMs = value; }
 

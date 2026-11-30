@@ -122,7 +122,8 @@ internal sealed class OverlayForm : Form
     public void UpdateState(GateState state, bool idle, FaultReason fault, Rectangle? slot, Rectangle? tooltip, OverlayPosition position, bool visible, double lockFraction = double.NaN)
     {
         LeaveInstructionMode();
-        if (!visible || state == GateState.Disarmed)
+        // Paused: the stash is closed, so a badge here would float over the game world.
+        if (!visible || state == GateState.Disarmed || state == GateState.Paused)
         {
             if (Visible) Hide();
             return;

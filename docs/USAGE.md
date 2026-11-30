@@ -42,6 +42,7 @@ You only need to do this again if your resolution changes or the stash moves. Al
 | **OPEN** (green) | Ready for the next click | pass |
 | **WAIT** (amber) | Waiting for the new roll | blocked |
 | **MATCH** (gold, with bar) | Hit! A sound plays | blocked for about 1.2 s, then they pass |
+| **PAUSED** (no badge) | The stash window is closed | pass, except right on the item for ~0.1 s |
 | **IDLE** (grey) | You are not hovering the item | blocked; hover the item to resume |
 | **BLOCKED** (red) | Nothing changed after a click, or the capture stalled | blocked; press **F7** or right-click the item |
 
@@ -51,6 +52,19 @@ You only need to do this again if your resolution changes or the stash moves. Al
 
 **Same roll twice:** if an orb gives exactly the same mods and values, nothing changes on screen and the badge
 shows BLOCKED. Press **F7** or right-click the item to continue.
+
+## Pause when the stash is closed
+
+Without this, AltGuard blocks your clicks on the game window even after you close the stash to trade or walk.
+To avoid that, set a **window anchor** once (stash open):
+
+1. Open the stash. On the **Calibration** tab (Advanced calibration) press **Set window anchor...**.
+2. After the countdown, drag a box over a part of the stash window frame that never changes, such as its top border. Do not include the item slot.
+3. Wait while AltGuard records it. The tab shows "Window anchor: set". **Clear** removes it.
+
+When the stash closes, AltGuard shows **PAUSED - window closed** in the window and tray, hides the badge, and your clicks pass again. When the stash opens, it resumes by itself and reads the item again.
+Clicks right on the item's spot are held for about 0.1 s after the cursor arrives while paused, so a half-drawn highlight is never missed.
+Turn it off with **Pause when window closed** on the Settings tab. Without an anchor nothing changes.
 
 ## Keys
 
