@@ -9,7 +9,7 @@ It does not automate anything. See [The "never sends input" guarantee](#the-neve
 
 **Download:** [dist/AltGuard.exe](dist/AltGuard.exe) (needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)).
 
-**New here?** Read the short player guide: [docs/USAGE.md](docs/USAGE.md). To put the project on GitHub, see [docs/GITHUB.md](docs/GITHUB.md).
+**New here?** Read the short player guide: [docs/USAGE.md](docs/USAGE.md).
 
 ## How it works
 
