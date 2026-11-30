@@ -418,12 +418,6 @@ internal sealed class MainForm : Form
 
     private static string PauseText(int steps) => steps == 0 ? "until unlock" : (steps / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
 
-    private static string PoeSoundFolder()
-    {
-        string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        return Path.Combine(docs, "My Games", "Path of Exile");
-    }
-
     private Control BuildQuickSettings()
     {
         var panel = new FlowLayoutPanel
@@ -473,7 +467,7 @@ internal sealed class MainForm : Form
         panel.Controls.Add(_chkSound);
         panel.Controls.Add(Cap("Sound file (empty = built-in chime)"));
         panel.Controls.Add(Row(_lblSoundFile, browse, clear));
-        panel.Controls.Add(QHint("Loot filter alert sounds are plain files in Documents\\My Games\\Path of Exile (.wav or .mp3)."));
+        panel.Controls.Add(QHint("Any .wav or .mp3 file, for example a loot filter alert sound."));
         panel.Controls.Add(Cap("Volume"));
         panel.Controls.Add(Row(_sldVolume, _lblVolume, test));
         panel.Controls.Add(Cap("Window and tray"));
@@ -567,17 +561,14 @@ internal sealed class MainForm : Form
 
     private void BrowseSound()
     {
-        string dir = PoeSoundFolder();
+        // Start in the current sound's folder; otherwise let Windows pick its usual default.
+        string dir = "";
         string current = _editSettings.MatchSoundFile ?? "";
         try
         {
             if (current.Length > 0 && Path.GetDirectoryName(current) is { Length: > 0 } cd && Directory.Exists(cd)) dir = cd;
-            else if (!Directory.Exists(dir)) dir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         }
-        catch (ArgumentException)
-        {
-            dir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        }
+        catch (ArgumentException) { }
         using var dlg = new OpenFileDialog
         {
             Title = "Match sound",

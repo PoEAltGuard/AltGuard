@@ -2,7 +2,7 @@ namespace AltGuard.Core.Config;
 
 public sealed class Preset
 {
-    public const int MaxRegexLength = 50;
+    public const int MaxRegexLength = 250;
 
     public string Name { get; set; } = "";
     public string Regex { get; set; } = "";

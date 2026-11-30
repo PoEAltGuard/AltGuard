@@ -123,7 +123,7 @@ border is found it falls back to all differing pixels (`diff`), then to the whol
 ## Crafting flow
 
 1. Copy a preset (Presets tab, **Copy**) and press Ctrl+V into the stash search box. Presets longer than
-   50 characters are shown in red because the search box truncates them.
+   250 characters are shown in red because the search box truncates them.
 2. Hover the item, then press the Arm hotkey (default F6). The status turns green "ARMED - OPEN".
 3. Shift+click your currency. Each passed click turns the status to WAITING and then SETTLING while the
    flash plays, then back to OPEN.
@@ -176,7 +176,7 @@ The overlay badge looks like a stash cell: near-black panel (#0c0b09), 1 px dark
 
 **Guard only while Path of Exile is active** (`GuardOnlyWhenGameActive`, default on). The mouse hook lets left clicks pass without any gate check while Path of Exile is not the foreground window (the gate itself keeps running and the overlay stays). "Game active" is decided only from the foreground window's class name (`POEWindowClass`, or the `PoeWindowClass` setting) or, as a fallback, a title starting with "Path of Exile", plus the owner process id of the window to recognise AltGuard's own windows (main window, overlay, dialogs), which always count as "not the game". The game process is never opened. A foreground-change notification (`SetWinEventHook`, out of context, delivered to AltGuard's own UI thread) updates a volatile flag; it is also checked at start, when arming and once per second. If the foreground window cannot be determined, the game counts as active (blocking is the safe side).
 
-**Match sound.** `MatchSoundEnabled` (default on), `MatchSoundFile` (empty = built-in) and `MatchSoundVolume` (0-100, default 60). The sound plays once each time the gate enters Locked (not on Released, not repeatedly), on the UI thread, never on the engine or hook thread. The built-in sound is a short two-tone chime synthesized as a 16-bit PCM WAV in memory (amplitude scaled by the volume) and played with `SoundPlayer`. A custom file (.wav and .mp3; .ogg when Windows' MCI can play it) is played through winmm `mciSendString` at the chosen volume; the **Browse...** dialog starts in `Documents\My Games\Path of Exile`, where the loot filter alert sounds are plain files you can pick. A missing or unplayable file falls back to the built-in chime and is logged once. **Test sound** plays the current choice.
+**Match sound.** `MatchSoundEnabled` (default on), `MatchSoundFile` (empty = built-in) and `MatchSoundVolume` (0-100, default 60). The sound plays once each time the gate enters Locked (not on Released, not repeatedly), on the UI thread, never on the engine or hook thread. The built-in sound is a short two-tone chime synthesized as a 16-bit PCM WAV in memory (amplitude scaled by the volume) and played with `SoundPlayer`. A custom file (.wav and .mp3; .ogg when Windows' MCI can play it) is played through winmm `mciSendString` at the chosen volume; the **Browse...** dialog starts in the current sound's folder (or the Windows default) and accepts any .wav or .mp3, such as a loot filter alert sound. A missing or unplayable file falls back to the built-in chime and is logged once. **Test sound** plays the current choice.
 
 ## Tray, window and preset list
 

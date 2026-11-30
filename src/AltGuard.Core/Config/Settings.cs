@@ -50,7 +50,7 @@ public sealed class Settings
 
     [Category("Sound"), Description("Play a sound once each time the gate locks on a match.")]
     public bool MatchSoundEnabled { get; set; } = true;
-    [Category("Sound"), Description("Sound file (.wav, .mp3, .ogg if Windows can play it). Empty = built-in chime. Path of Exile loot filter alert sounds live in Documents\\My Games\\Path of Exile.")]
+    [Category("Sound"), Description("Sound file (.wav, .mp3, .ogg if Windows can play it). Empty = built-in chime.")]
     public string MatchSoundFile { get; set; } = "";
     [Category("Sound"), Description("Volume of the match sound (0-100).")]
     public int MatchSoundVolume { get; set; } = 60;

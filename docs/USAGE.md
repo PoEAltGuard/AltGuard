@@ -70,15 +70,14 @@ the game does not receive Shift+R. Change it if you use that key in the game.
 On the **Settings** tab:
 
 - **Match pause** sets how long clicks stay blocked after a hit. 0 means until you press F7.
-- **Match sound** can be on or off, at any volume. Pick a custom `.wav` or `.mp3` file, for example
-  your loot-filter sounds from `Documents\My Games\Path of Exile`.
+- **Match sound** can be on or off, at any volume. Pick any `.wav` or `.mp3` file, for example a loot-filter alert sound.
 - **Only guard while Path of Exile is active** lets clicks in other windows always pass.
 - **Tray:** close to tray, start minimized, and arm on launch.
 
 ## Presets
 
 On the **Presets** tab, add a name and a regex for each craft you repeat. One click on a row copies the
-regex, and double-click edits it. Regexes longer than 50 characters show in red, because the stash
+regex, and double-click edits it. Regexes longer than 250 characters show in red, because the stash
 search box cuts them off.
 
 ## Troubleshooting
